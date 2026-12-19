@@ -1,129 +1,276 @@
 package com.hojin.ringring.PhoneBook
 
+import android.Manifest
 import android.content.Context
-import android.content.DialogInterface
 import android.os.Bundle
 import android.provider.ContactsContract
-import android.util.Log
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
-import androidx.recyclerview.widget.ItemTouchHelper
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import androidx.recyclerview.widget.RecyclerView.ViewHolder
-import com.hojin.ringring.R
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.hojin.ringring.activity.RingRingTheme
+import com.hojin.ringring.model.Phone
 import com.hojin.ringring.util.DBHelper
-import com.hojin.ringring.util.util
-import kotlinx.android.synthetic.main.activity_phone_book.*
-import kotlinx.android.synthetic.main.floating_dialog.view.*
-import kotlinx.android.synthetic.main.item_phonebooklist.view.*
+import com.hojin.ringring.util.UTIL
 
+class PhoneBookActivity : ComponentActivity() {
+    private val dbHelper by lazy { DBHelper(this) }
+    private val util = UTIL()
 
-class PhoneBookActivity : AppCompatActivity() { //https://sbe03005dev.tistory.com/entry/Android-Kotlin-%EC%95%88%EB%93%9C%EB%A1%9C%EC%9D%B4%EB%93%9C-%EC%BD%94%ED%8B%80%EB%A6%B0-%EB%8B%A4%EC%9D%B4%EC%96%BC%EB%A1%9C%EA%B7%B8-Dialog
-    val context:Context = this
-    val dbHelper = DBHelper(context)
-    val util = util()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_phone_book)
+        setContent {
+            RingRingTheme {
+                PhoneBookScreen(dbHelper, util) { finish() }
+            }
+        }
+    }
+}
 
-        setAdapter(context)
-        UIInteraction()
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PhoneBookScreen(dbHelper: DBHelper, util: UTIL, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var phoneList by remember { mutableStateOf(dbHelper.getPhoneBookLIST()) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var showImportConfirm by remember { mutableStateOf(false) }
+    var showDeleteAllConfirm by remember { mutableStateOf(false) }
+
+    fun refreshList() {
+        phoneList = dbHelper.getPhoneBookLIST()
     }
 
-    fun UIInteraction(){
-        phone_countbook.text = dbHelper.getCountBookList().toString()
-
-        btn_back.setOnClickListener {
-            finish()
-        }
-
-        btn_resetDB.setOnClickListener {
-            callPhoneBook()
-            setAdapter(context)
-            phone_countbook.text = dbHelper.getCountBookList().toString()
-            Toast.makeText(applicationContext,"전화번호부 불러오기 끝",Toast.LENGTH_SHORT).show()
-        }
-
-        floatingbtn_addphonelist.setOnClickListener {
-            val builder = AlertDialog.Builder(context)
-            builder.setTitle("전화번호부 추가하기")
-
-            val v1 = layoutInflater.inflate(R.layout.floating_dialog,null)
-            builder.setView(v1)
-            val listener = DialogInterface.OnClickListener { _, p1 ->
-                when(p1){
-                    DialogInterface.BUTTON_POSITIVE -> {
-                        val newname : String = v1.dialog_name.text.toString()
-                        val newnumber : String = v1.dialog_number.text.toString()
-                        val changenumber = util.formatNumber(newnumber)
-
-                        Log.d("@@@@",newname+" / "+changenumber)
-                        dbHelper.insertPhoneLIST(dbHelper.getCountBookList()+1,newname,changenumber)
-
-                        setAdapter(context)
-                        phone_countbook.text = dbHelper.getCountBookList().toString()
+    Scaffold(
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = { Text("친구 목록 관리", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "뒤로가기")
                     }
-                    DialogInterface.BUTTON_NEGATIVE -> null
+                },
+                actions = {
+                    IconButton(onClick = { showDeleteAllConfirm = true }) {
+                        Icon(Icons.Default.DeleteSweep, contentDescription = "전체 삭제")
+                    }
+                },
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                )
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showAddDialog = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "연락처 추가")
+            }
+        }
+    ) { padding ->
+        Box(modifier = Modifier.padding(padding).fillMaxSize()) {
+            Button(
+                onClick = { showImportConfirm = true },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Icon(Icons.Default.Contacts, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("전화번호부 전체 불러오기")
+            }
+
+            if (phoneList.isEmpty()) {
+                Text(
+                    "등록된 연락처가 없습니다.\n전화번호부 전체 불러오기 또는\n우측 하단 + 버튼으로 추가하세요.",
+                    modifier = Modifier.align(Alignment.Center),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    color = Color.Gray
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 64.dp, bottom = 80.dp)
+                ) {
+                    itemsIndexed(phoneList) { index, phone ->
+                        PhoneItem(
+                            index = index + 1,
+                            phone = phone,
+                            onToggle = { isChecked ->
+                                val status = if (isChecked) "true" else "false"
+                                phone.setUsing(status)
+                                dbHelper.updateUsingPhoneItem(phone)
+                            },
+                            onDelete = {
+                                dbHelper.deletePhoneItem(phone.getName() ?: "")
+                                refreshList()
+                            }
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp)
+                    }
                 }
             }
-            builder.setPositiveButton("추가하기",listener)
-            builder.setNegativeButton("취소",listener)
-            builder.show()
-        }
 
-        btn_deleteallitem.setOnClickListener {
-            dbHelper.deletePhoneList()
-            setAdapter(context)
+            Surface(
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shadowElevation = 4.dp
+            ) {
+                Text(
+                    "총 ${phoneList.size} 명의 친구가 등록되어 있습니다.",
+                    modifier = Modifier.padding(16.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
         }
     }
 
-    fun setAdapter(context:Context){
-        val helper = DBHelper(context)
-        val adapter = PhoneBookAdapter()
-
-        adapter.setContext(context)
-        adapter.listData.addAll(helper.getPhoneBookLIST())
-
-        phonebook_recyclerview.adapter = adapter
-        phonebook_recyclerview.layoutManager = LinearLayoutManager(context)
-
-        val simpleCallback: ItemTouchHelper.SimpleCallback = object : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT) {
-            override fun onMove(recyclerView: RecyclerView, viewHolder: ViewHolder, target: ViewHolder): Boolean {
-                return false
+    if (showAddDialog) {
+        AddPhoneDialog(
+            onDismiss = { showAddDialog = false },
+            onConfirm = { name, number ->
+                val formatted = util.formatNumber(number)
+                dbHelper.insertPhoneLIST(dbHelper.getCountBookList() + 1, name, formatted)
+                refreshList()
+                showAddDialog = false
             }
-
-            override fun onSwiped(viewHolder: ViewHolder, direction: Int) {//4 : 왼쪽으로
-                helper.deletePhoneItem(viewHolder.itemView.phone_name.text.toString())
-                val adapter1 = PhoneBookAdapter()
-                adapter1.listData.addAll(helper.getPhoneBookLIST())
-                phonebook_recyclerview.adapter = adapter1
-                phone_countbook.text = helper.getCountBookList().toString()
-            }
-        }
-        val itemTouchHelper = ItemTouchHelper(simpleCallback)
-        itemTouchHelper.attachToRecyclerView(phonebook_recyclerview)
+        )
     }
 
-    fun callPhoneBook(){
-        val dbHelper: DBHelper = DBHelper(context)
-        val util = util()
-        dbHelper.deletePhoneList()
+    if (showImportConfirm) {
+        AlertDialog(
+            onDismissRequest = { showImportConfirm = false },
+            title = { Text("전화번호부 불러오기") },
+            text = { Text("전화번호부의 번호를 불러옵니다. 기존 친구 목록은 유지하고, 아직 등록되지 않은 번호만 추가합니다.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    try {
+                        val importedCount = importContacts(context, dbHelper, util)
+                        refreshList()
+                        val message = if (importedCount == 0) {
+                            "새로 추가할 연락처가 없습니다."
+                        } else {
+                            "${importedCount}개 연락처를 불러왔습니다."
+                        }
+                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                    } catch (_: SecurityException) {
+                        Toast.makeText(context, "연락처 권한을 허용해 주세요.", Toast.LENGTH_LONG).show()
+                    }
+                    showImportConfirm = false
+                }) { Text("불러오기") }
+            },
+            dismissButton = { TextButton(onClick = { showImportConfirm = false }) { Text("취소") } }
+        )
+    }
 
-        var id = 1
-        val c = contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,null,null,null,null)
-        while(c!!.moveToNext()){
+    if (showDeleteAllConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAllConfirm = false },
+            title = { Text("전체 삭제") },
+            text = { Text("모든 연락처를 삭제하시겠습니까?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    dbHelper.deletePhoneList()
+                    refreshList()
+                    showDeleteAllConfirm = false
+                }) { Text("삭제", color = Color.Red) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAllConfirm = false }) { Text("취소") }
+            }
+        )
+    }
+}
 
-            val contactName = c.getString(c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME))
-            var phNumber = c.getString(c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER))
+@Composable
+fun PhoneItem(index: Int, phone: Phone, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
+    var isChecked by remember { mutableStateOf(phone.getUsing() == "true") }
 
-            phNumber = phNumber.replace("+82","0")
-            phNumber = util.formatNumber(phNumber)
-            if(!dbHelper.isKnownNumber(phNumber)) {
-                dbHelper.insertPhoneLIST(id++, contactName, phNumber)
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("$index", fontWeight = FontWeight.Bold, modifier = Modifier.width(32.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(phone.getName() ?: "이름 없음", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(phone.getNumber() ?: "", color = Color.Gray, fontSize = 14.sp)
+        }
+        Switch(
+            checked = isChecked,
+            onCheckedChange = {
+                isChecked = it
+                onToggle(it)
+            }
+        )
+        IconButton(onClick = onDelete) {
+            Icon(Icons.Default.Delete, contentDescription = "삭제", tint = Color.Gray)
+        }
+    }
+}
+
+@Composable
+fun AddPhoneDialog(onDismiss: () -> Unit, onConfirm: (String, String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var number by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("연락처 직접 추가") },
+        text = {
+            Column {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("이름") }, modifier = Modifier.fillMaxWidth())
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(value = number, onValueChange = { number = it }, label = { Text("전화번호") }, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            Button(onClick = { if (name.isNotEmpty() && number.isNotEmpty()) onConfirm(name, number) }) {
+                Text("추가")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("취소") }
+        }
+    )
+}
+
+private fun importContacts(context: Context, dbHelper: DBHelper, util: UTIL): Int {
+    var importedCount = 0
+    val cursor = context.contentResolver.query(
+        ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+        null, null, null, null
+    )
+    cursor?.use {
+        while (it.moveToNext()) {
+            val name = it.getString(it.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME))
+            var number = it.getString(it.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER))
+            number = number.replace("+82", "0").replace("-", "").replace(" ", "")
+            val formatted = util.formatNumber(number)
+            if (formatted != "error" && !dbHelper.isKnownNumber(formatted)) {
+                dbHelper.insertPhoneLIST(dbHelper.getCountBookList() + 1, name, formatted)
+                importedCount++
             }
         }
-        c.close()
     }
+    return importedCount
 }

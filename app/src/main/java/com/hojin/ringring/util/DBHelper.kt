@@ -54,9 +54,9 @@ class DBHelper(context: Context?) : SQLiteOpenHelper(context, DB_NAME, null, DB_
                     + LATESTCALL_TIME +" Text)")
 
         db!!.execSQL(CREATE_TABLE_PHONE)
-        db!!.execSQL(CREATE_TABLE_TIMER)
-        db!!.execSQL(CREATE_TABLE_SERVICE)
-        db!!.execSQL(CREATE_TABLE_LATESTCALL)
+        db.execSQL(CREATE_TABLE_TIMER)
+        db.execSQL(CREATE_TABLE_SERVICE)
+        db.execSQL(CREATE_TABLE_LATESTCALL)
     }
 
     override fun onUpgrade(db: SQLiteDatabase?, oldVersion: Int, newViersion: Int) {
@@ -80,7 +80,6 @@ class DBHelper(context: Context?) : SQLiteOpenHelper(context, DB_NAME, null, DB_
     fun insertPhoneLIST(id:Int,name:String, number:String) {
         val db = this.writableDatabase
         val contentValues = ContentValues()
-        contentValues.put(PHONE_ID,id)
         contentValues.put(PHONE_NAME, name)
         contentValues.put(PHONE_NUMBER, number)
         contentValues.put(PHONE_ISUSING, "true")
@@ -102,36 +101,28 @@ class DBHelper(context: Context?) : SQLiteOpenHelper(context, DB_NAME, null, DB_
 
     fun isKnownNumber(phNumber1:String):Boolean{
         val db = this.readableDatabase
-        var isKnownNumber = false
-
-        val cursor = db.rawQuery("SELECT * FROM $PHONELIST",null)
-        while (cursor.moveToNext()){
-           if(phNumber1 == cursor.getString(cursor.getColumnIndex(PHONE_NUMBER))){
-               Log.d("Matching PhoneNumber with ",cursor.getString(cursor.getColumnIndex(PHONE_NUMBER))+" / "+phNumber1)
-               isKnownNumber = true
-               return isKnownNumber
-           }
+        return try {
+            db.rawQuery(
+                "SELECT 1 FROM $PHONELIST WHERE $PHONE_NUMBER = ? LIMIT 1",
+                arrayOf(phNumber1)
+            ).use { cursor -> cursor.moveToFirst() }
+        } finally {
+            db.close()
         }
-        cursor.close()
-        db.close()
-
-        return isKnownNumber
     }
 
     fun getPhoneBookLIST(): MutableList<Phone> {
         val db = this.readableDatabase
         val phonebooklist = mutableListOf<Phone>()
         var phone:Phone
-        var num = 1
         val cursor = db.rawQuery("SELECT * FROM $PHONELIST",null)
         while(cursor.moveToNext()){
             phone = Phone()
-            phone.setId(num)
-            phone.setName(cursor.getString(cursor.getColumnIndex(PHONE_NAME)))
-            phone.setNumber(cursor.getString(cursor.getColumnIndex(PHONE_NUMBER)))
-            phone.setUsing(cursor.getString(cursor.getColumnIndex(PHONE_ISUSING)))
+            phone.setId(cursor.getInt(cursor.getColumnIndexOrThrow(PHONE_ID)))
+            phone.setName(cursor.getString(cursor.getColumnIndexOrThrow(PHONE_NAME)))
+            phone.setNumber(cursor.getString(cursor.getColumnIndexOrThrow(PHONE_NUMBER)))
+            phone.setUsing(cursor.getString(cursor.getColumnIndexOrThrow(PHONE_ISUSING)))
             phonebooklist.add(phone)
-            num++
         }
         cursor.close()
         db.close()
@@ -141,7 +132,9 @@ class DBHelper(context: Context?) : SQLiteOpenHelper(context, DB_NAME, null, DB_
     fun getCountBookList():Int{
         val db =this.readableDatabase
         val cursor = db.rawQuery("SELECT * FROM $PHONELIST",null)
-        return cursor.count
+        val cnt = cursor.count
+        cursor.close()
+        return cnt
     }
 
     fun updateUsingPhoneItem(phone: Phone){
@@ -163,7 +156,7 @@ class DBHelper(context: Context?) : SQLiteOpenHelper(context, DB_NAME, null, DB_
         db.delete(TIMER,null,null)
 
         val temptime = System.currentTimeMillis() + (time)
-        val dateFormat = SimpleDateFormat("yyyy-MM-dd hh:mm")
+        val dateFormat = SimpleDateFormat("yyyy-MM-dd hh:mm", Locale.KOREA)
         val restarttime = dateFormat.format(Date(temptime))
 
         val contentValues = ContentValues()
@@ -175,20 +168,21 @@ class DBHelper(context: Context?) : SQLiteOpenHelper(context, DB_NAME, null, DB_
     fun isWaitingService():Boolean{ //time1>time2이면, time1은 time2보다 미래이다.
         val db = this.readableDatabase
         val temptime = System.currentTimeMillis()
-        val dateFormat = SimpleDateFormat("yyyy-MM-dd hh:mm")
+        val dateFormat = SimpleDateFormat("yyyy-MM-dd hh:mm", Locale.KOREA)
         val now = dateFormat.format(Date(temptime))
 
         val cursor = db.rawQuery("SELECT * FROM $TIMER",null)
         while(cursor.moveToNext()) {
-            if (now < cursor.getString(cursor.getColumnIndex(RESTARTTIME))) {//지금 시간이, 서비스 재시작 시간보다 과거인가?
+            if (now < cursor.getString(cursor.getColumnIndexOrThrow(RESTARTTIME))) {//지금 시간이, 서비스 재시작 시간보다 과거인가?
                 Log.d("@@@", now)
-                Log.d("@@@", cursor.getString(cursor.getColumnIndex(RESTARTTIME)))
+                Log.d("@@@", cursor.getString(cursor.getColumnIndexOrThrow(RESTARTTIME)))
                 Log.d("isWaitingService","return false")
                 db.close()
                 return true//지금시간이 서비스 재시작 시간보다 과거이다.
             }
         }
         db.close()
+        cursor.close()
         Log.d("isWaitingService","return true")
         return false//지금시간이 서비스 재시작 시간보다 미래이다.
     }
@@ -198,13 +192,14 @@ class DBHelper(context: Context?) : SQLiteOpenHelper(context, DB_NAME, null, DB_
         val cursor = db.rawQuery("SELECT * FROM $TIMER",null)
 
         while(cursor.moveToNext()) {
-            val time = cursor.getString(cursor.getColumnIndex(RESTARTTIME))
+            val time = cursor.getString(cursor.getColumnIndexOrThrow(RESTARTTIME))
             if (time != null) {
                 db.close()
                 return time
             }
         }
         db.close()
+        cursor.close()
         return "error"
     }
 
@@ -225,13 +220,14 @@ class DBHelper(context: Context?) : SQLiteOpenHelper(context, DB_NAME, null, DB_
         val cursor = db.rawQuery("SELECT * FROM $SERVICE",null)
 
         while (cursor.moveToNext()) {
-            val isRunning = cursor.getString(cursor.getColumnIndex(ISRUNNING))
+            val isRunning = cursor.getString(cursor.getColumnIndexOrThrow(ISRUNNING))
             if (isRunning == "ON" || isRunning == "OFF") {
                 db.close()
                 return isRunning
             }
         }
         db.close()
+        cursor.close()
         return "error"  //db에 status가 저장이 안되어있었다면? == 어플 처음 실행할때
     }
 
@@ -241,7 +237,7 @@ class DBHelper(context: Context?) : SQLiteOpenHelper(context, DB_NAME, null, DB_
         db.delete(LATESTCALL,null,null)
 
         val temptime = System.currentTimeMillis()
-        val dateFormat = SimpleDateFormat("yyyy-MM-dd hh:mm")
+        val dateFormat = SimpleDateFormat("yyyy-MM-dd hh:mm", Locale.KOREA)
         val now = dateFormat.format(Date(temptime))
 
         val contentValues = ContentValues()
@@ -258,11 +254,11 @@ class DBHelper(context: Context?) : SQLiteOpenHelper(context, DB_NAME, null, DB_
         val cursor = db.rawQuery("SELECT * FROm $LATESTCALL",null)
         while(cursor.moveToNext()) {
             val temptime = System.currentTimeMillis() - 300000 //지금보다 5분전
-            val dateFormat = SimpleDateFormat("yyyy-MM-dd hh:mm")
+            val dateFormat = SimpleDateFormat("yyyy-MM-dd hh:mm", Locale.KOREA)
             val five_minutes_ago = dateFormat.format(Date(temptime))
 
-            val LatestCall_number = cursor.getString(cursor.getColumnIndex(LATESTCALL_NUMBER))
-            val LatestCall_time = cursor.getString(cursor.getColumnIndex(LATESTCALL_TIME))
+            val LatestCall_number = cursor.getString(cursor.getColumnIndexOrThrow(LATESTCALL_NUMBER))
+            val LatestCall_time = cursor.getString(cursor.getColumnIndexOrThrow(LATESTCALL_TIME))
 
             Log.d("@@@@", LatestCall_number)
             Log.d("@@@@", number)
@@ -274,6 +270,7 @@ class DBHelper(context: Context?) : SQLiteOpenHelper(context, DB_NAME, null, DB_
             }
         }
         db.close()
+        cursor.close()
         return false
     }
 }

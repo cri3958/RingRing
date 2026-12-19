@@ -1,54 +1,44 @@
 package com.hojin.ringring.PhoneBook
 
 import android.content.Context
-import android.util.Log
 import android.view.LayoutInflater
-import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
-import com.hojin.ringring.R
+import com.hojin.ringring.databinding.ItemPhonebooklistBinding
 import com.hojin.ringring.model.Phone
 import com.hojin.ringring.util.DBHelper
-import kotlinx.android.synthetic.main.activity_main.*
-import kotlinx.android.synthetic.main.item_phonebooklist.view.*
 
-
-class PhoneBookAdapter : RecyclerView. Adapter<RecyclerView.ViewHolder>(){
-    lateinit var mcontext: Context
+class PhoneBookAdapter(private val context: Context) : RecyclerView.Adapter<PhoneBookAdapter.Holder>() {
     var listData = ArrayList<Phone>()
-
-    fun setContext(context: Context){
-        this.mcontext = context
-    }
+    private val dbHelper = DBHelper(context)
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-        val view = LayoutInflater.from(parent.context).inflate(R.layout.item_phonebooklist,parent,false)
-        return Holder(view)
+        val binding = ItemPhonebooklistBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        return Holder(binding)
     }
 
-    override fun getItemCount(): Int {
-        return listData.size
-    }
+    override fun getItemCount(): Int = listData.size
 
-    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-        val dbHelper = DBHelper(mcontext)
-
+    override fun onBindViewHolder(holder: Holder, position: Int) {
         val phone = listData[position]
-        holder.itemView.phone_dbnum.text = (position+1).toString()
-        holder.itemView.phone_name.text = phone.getName()
-        holder.itemView.phone_number.text = phone.getNumber()
-        if(phone.getUsing() == "true")
-            holder.itemView.phone_switch.isChecked = true
-        holder.itemView.phone_switch.setOnCheckedChangeListener { _, isChecked ->
-            if (isChecked) {//ON
-                phone.setUsing("true")
-                dbHelper.updateUsingPhoneItem(phone)
-            } else {//OFF
-                phone.setUsing("false")
+        holder.bind(phone, position)
+    }
+
+    inner class Holder(private val binding: ItemPhonebooklistBinding) : RecyclerView.ViewHolder(binding.root) {
+        fun bind(phone: Phone, position: Int) {
+            binding.phoneDbnum.text = (position + 1).toString()
+            binding.phoneName.text = phone.getName()
+            binding.phoneNumber.text = phone.getNumber()
+            
+            // 기존 리스너 제거 후 설정 (재활용 이슈 방지)
+            binding.phoneSwitch.setOnCheckedChangeListener(null)
+            binding.phoneSwitch.isChecked = phone.getUsing() == "true"
+            
+            binding.phoneSwitch.setOnCheckedChangeListener { _, isChecked ->
+                val status = if (isChecked) "true" else "false"
+                phone.setUsing(status)
                 dbHelper.updateUsingPhoneItem(phone)
             }
         }
     }
-
-    class Holder(itemView: View) : RecyclerView.ViewHolder(itemView){}
 }
